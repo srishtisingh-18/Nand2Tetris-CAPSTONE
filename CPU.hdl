@@ -1,0 +1,57 @@
+// CPU.hdl -- Hack CPU (Roll 2501010361, K = 61)
+// Instruction format:
+//   A-instruction: 0vvvvvvvvvvvvvvv
+//   C-instruction: 111a cccc ccdd djjj
+//                  bit15=1, bit12=a, bits11..6=c1..c6, bits5..3=d1..d3, bits2..0=j1..j3
+
+CHIP CPU {
+    IN  inM[16],          // M value input  (M = contents of RAM[A])
+        instruction[16],  // Instruction for execution
+        reset;            // Signals whether to re-start the current program
+
+    OUT outM[16],         // M value output
+        writeM,           // Write to M?
+        addressM[15],     // Address in data memory (of M)
+        pc[15];           // Address of next instruction
+
+    PARTS:
+    // ---- Decode
+    Not(in=instruction[15], out=isA);          // 1 for A-instruction
+    // (instruction[15] itself = 1 for C-instruction)
+
+    // ---- A register: gets instruction (A-inst) or ALU result (C-inst with d1)
+    Mux16(a=aluOut, b=instruction, sel=isA, out=aIn);
+    And(a=instruction[15], b=instruction[5], out=cToA);
+    Or(a=isA, b=cToA, out=loadA);
+    ARegister(in=aIn, load=loadA, out=aOut, out[0..14]=addressM);
+
+    // ---- ALU second input: A or M  (the 'a' bit)
+    Mux16(a=aOut, b=inM, sel=instruction[12], out=yIn);
+
+    // ---- D register (d2)
+    And(a=instruction[15], b=instruction[4], out=loadD);
+    DRegister(in=aluOut, load=loadD, out=dOut);
+
+    // ---- ALU
+    ALU(x=dOut, y=yIn,
+        zx=instruction[11], nx=instruction[10],
+        zy=instruction[9],  ny=instruction[8],
+        f=instruction[7],   no=instruction[6],
+        out=aluOut, out=outM, zr=zr, ng=ng);
+
+    // ---- writeM (d3)
+    And(a=instruction[15], b=instruction[3], out=writeM);
+
+    // ---- Jump logic
+    Or(a=zr, b=ng, out=zrOrNg);
+    Not(in=zrOrNg, out=pos);                    // out > 0
+    And(a=instruction[0], b=pos, out=jgt);      // j3: JGT
+    And(a=instruction[1], b=zr,  out=jeq);      // j2: JEQ
+    And(a=instruction[2], b=ng,  out=jlt);      // j1: JLT
+    Or(a=jgt, b=jeq, out=jge);
+    Or(a=jge, b=jlt, out=jumpCond);
+    And(a=instruction[15], b=jumpCond, out=jump);   // only C-instructions jump
+
+    // ---- Program counter
+    PC(in=aOut, load=jump, inc=true, reset=reset, out[0..14]=pc);
+}

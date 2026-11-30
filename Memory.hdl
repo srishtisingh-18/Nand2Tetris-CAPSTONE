@@ -1,0 +1,25 @@
+// Memory.hdl -- Hack data memory map (Roll 2501010361, K = 61)
+//   0     .. 16383  : RAM16K
+//   16384 .. 24575  : Screen (8K)
+//   24576           : Keyboard
+// address is 15 bits:  bit14 = 0 -> RAM
+//                      bit14 = 1, bit13 = 0 -> Screen
+//                      bit14 = 1, bit13 = 1 -> Keyboard
+
+CHIP Memory {
+    IN  in[16], load, address[15];
+    OUT out[16];
+
+    PARTS:
+    // Send 'load' to only the selected device
+    DMux(in=load, sel=address[14], a=loadRam, b=loadHigh);
+    DMux(in=loadHigh, sel=address[13], a=loadScreen, b=loadKbd);
+
+    RAM16K(in=in, load=loadRam, address=address[0..13], out=ramOut);
+    Screen(in=in, load=loadScreen, address=address[0..12], out=screenOut);
+    Keyboard(out=kbdOut);
+
+    // Choose which device's output to read
+    Mux16(a=screenOut, b=kbdOut, sel=address[13], out=highOut);
+    Mux16(a=ramOut, b=highOut, sel=address[14], out=out);
+}
